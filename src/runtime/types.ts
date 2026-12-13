@@ -12,6 +12,17 @@ export interface ParallelPageOptions {
   fallback: boolean | {
     redirect?: string
   }
+
+  /**
+   * Let the app start without waiting for this router. Its view stays empty until the router's
+   * first navigation has finished, and until then its route is vue-router's start location.
+   *
+   * Only applies when the app starts on the client without server-rendered HTML, for example
+   * with `ssr: false`.
+   *
+   * @default false
+   */
+  lazy?: boolean
 }
 
 export interface PagesPlusOptions {
