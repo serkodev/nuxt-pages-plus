@@ -4,6 +4,7 @@ import { loadRouteLocation } from 'vue-router'
 
 const query = useRoute().query
 const side = useParallelRouter('side')!
+const sideRoute = useParallelRoute('side')!
 
 if (import.meta.client)
   (window as any).__atSetup = (window as any).__snapshot()
@@ -16,6 +17,11 @@ onMounted(() => {
 const pinned = typeof query.pin === 'string'
   ? query.pin === 'current' ? side.currentRoute.value : side.resolve(query.pin) as RouteLocationNormalizedLoaded
   : undefined
+
+// the hooks an unkeyed `<Transition>` around the side view runs, as `<hook> <text of the element>`
+function logTransition(hook: string, el: Element) {
+  ((window as any).__transitions ??= []).push(`${hook} ${el.textContent?.trim()}`)
+}
 
 const preview = shallowRef<RouteLocationNormalizedLoaded>()
 async function previewB() {
@@ -40,6 +46,12 @@ async function previewB() {
       </NuxtLink>
       <NuxtLink to="/item/2">
         Go to item 2
+      </NuxtLink>
+      <NuxtLink to="/hostpage">
+        Go to hostpage
+      </NuxtLink>
+      <NuxtLink to="/slowmain">
+        Go to slowmain
       </NuxtLink>
       <button v-if="query.preview !== undefined" type="button" @click="previewB">
         Preview b
@@ -66,5 +78,26 @@ async function previewB() {
     <aside id="post">
       <PlusParallelPage name="post" />
     </aside>
+    <aside v-if="query.transition !== undefined" id="transition">
+      <Transition name="fade" mode="out-in">
+        <PlusParallelPage :key="sideRoute.path" name="side" />
+      </Transition>
+    </aside>
+    <aside v-if="query.unkeyed !== undefined" id="unkeyed">
+      <Transition name="fade" @before-enter="el => logTransition('enter', el)" @before-leave="el => logTransition('leave', el)">
+        <PlusParallelPage name="side" />
+      </Transition>
+    </aside>
   </div>
 </template>
+
+<style>
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.1s;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+</style>

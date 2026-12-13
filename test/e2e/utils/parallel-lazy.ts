@@ -11,11 +11,14 @@ export const SIDE_CACHED_ONE = 'side cached one page'
 export const SIDE_CACHED_TWO = 'side cached two page'
 export const SIDE_NEST = 'side nest layout'
 export const SIDE_NESTED_CHILD = 'side nested child page'
+export const SIDE_ASYNCMAIN = 'side asyncmain page'
+export const SIDE_HOSTPAGE = 'side hostpage page'
+export const SIDE_PARTS = 'side parts page'
 export const MANUAL_INDEX = 'manual index page'
 export const BARE_A = 'bare a page'
 export const POST_A = 'post a page'
 
-const MARKERS = [SIDE_A, SIDE_B, SIDE_INDEX, SIDE_SECRET, SIDE_ITEM, SIDE_CACHED_ONE, SIDE_CACHED_TWO, SIDE_NEST, SIDE_NESTED_CHILD, MANUAL_INDEX, BARE_A, POST_A]
+const MARKERS = [SIDE_A, SIDE_B, SIDE_INDEX, SIDE_SECRET, SIDE_ITEM, SIDE_CACHED_ONE, SIDE_CACHED_TWO, SIDE_NEST, SIDE_NESTED_CHILD, SIDE_ASYNCMAIN, SIDE_HOSTPAGE, SIDE_PARTS, MANUAL_INDEX, BARE_A, POST_A]
 
 export const LOAD_ERROR = 'Failed to fetch dynamically imported module'
 
@@ -208,6 +211,16 @@ export function sidePageLoaded(page: Page, path: string) {
 /** Lets the tasks queued so far run, such as the `unhandledrejection` events of rejections nothing handled. */
 export function settle(page: Page) {
   return page.evaluate(() => new Promise(resolve => setTimeout(resolve)))
+}
+
+/** Resolves once `count` setups wait at the fixture's gate `name`. */
+export async function gateWaiting(page: Page, name: string, count = 1) {
+  await page.waitForFunction(([name, count]) => ((window as any).__gates?.[name]?.waiting ?? 0) >= count, [name, count] as const)
+}
+
+/** Lets the setups waiting at the fixture's gate `name` go on. */
+export function openGate(page: Page, name: string) {
+  return page.evaluate(name => (window as any).__gates[name].open(), name)
 }
 
 /** Navigates the main router and resolves when the navigation has finished. */

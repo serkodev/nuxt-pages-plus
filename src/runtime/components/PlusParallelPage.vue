@@ -4,7 +4,7 @@ import type { PagesPlusOptions } from '../types'
 import { loadRouteLocation, viewDepthKey } from 'vue-router'
 import pagesPlusOptions from '#build/nuxt-pages-plus-options.mjs'
 import { computed, inject, provide, shallowRef, unref, useParallelRouter, watch } from '#imports'
-import { ParallelRouterSymbol, ParallelRouteSymbol } from '../symbols'
+import { ParallelRouteNotFoundSymbol, ParallelRouterSymbol, ParallelRouteSymbol } from '../symbols'
 
 const props = defineProps<{
   // Unique name of the parallel router
@@ -94,6 +94,14 @@ watch(() => router.value?.lazy && props.route, (route) => {
     })
   }
 }, { immediate: true })
+
+// The page of a lazy router arrives after the app has rendered, so the template gives it its own
+// `<Suspense>`: its async setup must not hold up a Suspense outside the view. Each page gets a new
+// boundary, so the view is empty while the async setup of the next page runs, as it is without
+// `lazy`. One boundary for every page would keep showing the page the router has left. A keyed
+// Suspense as the view's root breaks a `<Transition mode="out-in">` around the view, hence the
+// wrapper element, which a route with no page to show does without. The key is on the wrapper, so
+// a `<Transition>` around the view sees the page change, as it does without `lazy`.
 </script>
 
 <template>
@@ -108,6 +116,11 @@ watch(() => router.value?.lazy && props.route, (route) => {
     :route="renderRoute"
     v-bind="$attrs"
   >
-    <component :is="Component" :key="contextKey" />
+    <div v-if="router.lazy && Component && renderRoute?.name !== ParallelRouteNotFoundSymbol" :key="Component.type as PropertyKey">
+      <Suspense>
+        <component :is="Component" :key="contextKey" />
+      </Suspense>
+    </div>
+    <component :is="Component" v-else :key="contextKey" />
   </RouterView>
 </template>

@@ -2,7 +2,7 @@ import type { Page } from 'playwright-core'
 import { fileURLToPath } from 'node:url'
 import { setup, url } from '@nuxt/test-utils/e2e'
 import { describe, expect, it } from 'vitest'
-import { atSetup, BARE_A, FIRST_LOADS, guardLog, heading, LOAD_ERROR, mainHeading, navigate, open, POST_A, settle, SIDE_A, SIDE_A_WALK, SIDE_B, SIDE_CACHED_ONE, SIDE_CACHED_TWO, SIDE_ITEM, SIDE_NEST, SIDE_NESTED_CHILD, SIDE_SECRET, sidePageLoaded, snapshot, viewHeadings, vueErrors, walkSideA } from './utils/parallel-lazy'
+import { atSetup, BARE_A, FIRST_LOADS, gateWaiting, guardLog, heading, LOAD_ERROR, mainHeading, navigate, open, openGate, POST_A, settle, SIDE_A, SIDE_A_WALK, SIDE_ASYNCMAIN, SIDE_B, SIDE_CACHED_ONE, SIDE_CACHED_TWO, SIDE_HOSTPAGE, SIDE_ITEM, SIDE_NEST, SIDE_NESTED_CHILD, SIDE_PARTS, SIDE_SECRET, sidePageLoaded, snapshot, viewHeadings, vueErrors, walkSideA } from './utils/parallel-lazy'
 
 describe('parallel-lazy fixture', async () => {
   await setup({
@@ -267,6 +267,148 @@ describe('parallel-lazy fixture', async () => {
       expect((await snapshot(page)).side.path).toBe('/copy-a')
       expect(await viewHeadings(page, 'side')).toEqual([SIDE_A])
       expect(await page.locator('#a-draft').inputValue()).toBe('unsaved')
+
+      await close()
+    }, 120_000)
+  })
+
+  describe('the page of a lazy view', () => {
+    it('renders inside a wrapper div', async () => {
+      const { page, goto, close } = await open('/b')
+
+      await goto()
+      await viewHeading(page, 'side', SIDE_B).waitFor()
+      expect(await page.locator('#side > div > h2').textContent()).toBe(SIDE_B)
+
+      await close()
+    }, 120_000)
+
+    it('does not hold the first paint for its async setup when the main page has an async setup of its own', async () => {
+      const { page, goto, close } = await open('/asyncmain')
+
+      await goto()
+      await gateWaiting(page, 'side')
+      await gateWaiting(page, 'main')
+      await openGate(page, 'main')
+      await heading(page, 'main asyncmain').waitFor({ timeout: 10_000 })
+      expect(await viewText(page, 'side')).toBe('')
+
+      await openGate(page, 'side')
+      await viewHeading(page, 'side', SIDE_ASYNCMAIN).waitFor()
+
+      await close()
+    }, 120_000)
+
+    it('does not hold a later main navigation for its async setup when its chunk arrives during that navigation', async () => {
+      const { page, chunks, goto, close } = await open('/hostpage')
+      const release = chunks.hold(SIDE_HOSTPAGE)
+
+      await goto()
+      await heading(page, 'main hostpage').waitFor()
+      await page.getByRole('link', { name: 'Go to slowmain' }).click()
+      await gateWaiting(page, 'main')
+      release()
+      // the view in the page that the navigation leaves, and the view of the app
+      await gateWaiting(page, 'side', 2)
+      await openGate(page, 'main')
+      await heading(page, 'main slowmain').waitFor({ timeout: 10_000 })
+
+      await openGate(page, 'side')
+      await viewHeading(page, 'side', SIDE_HOSTPAGE).waitFor()
+
+      await close()
+    }, 120_000)
+
+    it('shows once the async components in it have loaded', async () => {
+      const { page, goto, close } = await open('/parts')
+
+      await goto()
+      await gateWaiting(page, 'part')
+      await mainHeading(page, '/parts').waitFor()
+      expect(await viewText(page, 'side')).toBe('')
+
+      await openGate(page, 'part')
+      await viewHeading(page, 'side', SIDE_PARTS).waitFor()
+      expect(await viewText(page, 'side')).toBe(`${SIDE_PARTS}part body`)
+
+      await close()
+    }, 120_000)
+
+    it('has no wrapper on a path without a page, as with lazy off', async () => {
+      const { page, goto, close } = await open('/b')
+
+      await goto()
+      await mainHeading(page, '/b').waitFor()
+      await expect.poll(async () => (await snapshot(page)).post.path).toBe('/b')
+      await settle(page)
+      expect(await page.locator('#post').innerHTML()).toBe('<!---->')
+
+      await close()
+    }, 120_000)
+
+    it('is empty, as with lazy off, while the async setup of the page it navigates to runs', async () => {
+      const { page, goto, close } = await open('/a')
+
+      await goto()
+      await viewHeading(page, 'side', SIDE_A).waitFor()
+      await page.getByRole('link', { name: 'Go to hostpage' }).click()
+      // the view of the app, and the view in the page
+      await gateWaiting(page, 'side', 2)
+      await heading(page, 'main hostpage').waitFor()
+      expect(await viewText(page, 'side')).toBe('')
+
+      await openGate(page, 'side')
+      await viewHeading(page, 'side', SIDE_HOSTPAGE).waitFor()
+
+      await close()
+    }, 120_000)
+
+    it('does not hold the navigation to the page that contains the view for its async setup', async () => {
+      const { page, goto, close } = await open('/a')
+
+      await goto()
+      await viewHeading(page, 'side', SIDE_A).waitFor()
+      await page.getByRole('link', { name: 'Go to hostpage' }).click()
+      // the view of the app, and the view in the page
+      await gateWaiting(page, 'side', 2)
+      await heading(page, 'main hostpage').waitFor({ timeout: 10_000 })
+      expect(await viewText(page, 'inpage')).toBe('')
+
+      await openGate(page, 'side')
+      await viewHeading(page, 'inpage', SIDE_HOSTPAGE).waitFor()
+
+      await close()
+    }, 120_000)
+
+    it('runs the hooks of an unkeyed `<Transition>` around the view when the first page arrives and when the page changes', async () => {
+      const { page, chunks, goto, close } = await open('/a?unkeyed')
+      const release = chunks.hold(SIDE_A)
+
+      await goto()
+      await mainHeading(page, '/a').waitFor()
+      release()
+      await viewHeading(page, 'unkeyed', SIDE_A).waitFor()
+      await page.getByRole('link', { name: 'Go to b' }).click()
+      await viewHeading(page, 'unkeyed', SIDE_B).waitFor()
+      expect(await page.evaluate(() => (window as any).__transitions)).toEqual([`enter ${SIDE_A}`, `leave ${SIDE_A}`, `enter ${SIDE_B}`])
+
+      await close()
+    }, 120_000)
+
+    it('keeps a `<Transition mode="out-in">` around the view working', async () => {
+      const { page, chunks, errors, goto, close } = await open('/a?transition')
+      const release = chunks.hold(SIDE_A)
+
+      await goto()
+      await mainHeading(page, '/a').waitFor()
+      release()
+      await viewHeading(page, 'transition', SIDE_A).waitFor()
+
+      await page.getByRole('link', { name: 'Go to b' }).click()
+      await expect.poll(() => viewHeadings(page, 'transition')).toEqual([SIDE_B])
+      await page.getByRole('link', { name: 'Go to a', exact: true }).click()
+      await expect.poll(() => viewHeadings(page, 'transition')).toEqual([SIDE_A])
+      expect(errors).toEqual([])
 
       await close()
     }, 120_000)
