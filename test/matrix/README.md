@@ -26,6 +26,9 @@ dependency nests exactly as it would in production), then:
    on Nuxt ≥ 4.5), `useParentRoute` param/query sync, fallback slots
 5. browser smoke (playwright) — client navigation sync, modal open/close via
    `history.state`, modal-not-resurrected-after-reload
+6. lazy smoke (playwright) — on `/topic/4`, which a route rule serves without
+   server-rendered HTML, the main page paints while the `lazy` side router's
+   page chunk is held, and the side page shows once the chunk arrives
 
 ## Usage
 
@@ -36,7 +39,7 @@ pnpm test:matrix 3x latest     # subset (exact versions, dist-tags, or ranges)
 
 Env vars: `MATRIX_WORKDIR` (workdir, default `$TMPDIR/nuxt-pages-plus-matrix`),
 `MATRIX_REUSE=1` (skip reinstall for fast iteration), `MATRIX_NO_BROWSER=1`
-(skip the browser step).
+(skip the browser steps).
 
 ## Caveats
 

@@ -12,11 +12,17 @@ export default defineNuxtConfig({
         sync: 'pre',
         index: '/~index',
         fallback: true,
+        lazy: true,
       },
       modal: {
         sync: 'post',
         fallback: { redirect: '/' },
       },
     },
+  },
+
+  // a page without server-rendered HTML, where the lazy side router applies
+  routeRules: {
+    '/topic/4': { ssr: false },
   },
 })

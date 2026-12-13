@@ -21,6 +21,7 @@ export function useTypeSurface() {
         sync: 'pre',
         index: '/~index',
         fallback: { redirect: '/' },
+        lazy: true,
       },
     },
     experimental: {
@@ -42,6 +43,7 @@ export function useTypeSurface() {
   // parallel router surface
   if (side) {
     expectType<string | undefined>(side.name)
+    expectType<boolean>(side.lazy)
     expectType<boolean>(side.fallback.notFound)
     expectType<boolean>(side.fallback.index)
     expectType<boolean>(side.hasPath('/topic/1'))
