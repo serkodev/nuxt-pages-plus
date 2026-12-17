@@ -185,6 +185,24 @@ export function snapshot(page: Page): Promise<Record<RouterName, RouterSnapshot>
   return page.evaluate(() => (window as any).__snapshot())
 }
 
+/** How an `isReady()` call made now on the side router settles. */
+export function lateIsReady(page: Page): Promise<'resolved' | 'rejected' | 'pending'> {
+  return page.evaluate(() => Promise.race([
+    (window as any).useNuxtApp().$parallelRouters.side.isReady().then(() => 'resolved', () => 'rejected'),
+    new Promise(resolve => setTimeout(resolve, 100, 'pending')),
+  ]))
+}
+
+/** Starts an effect that waits for `isReady()` of the router `name`. */
+export function watchReady(page: Page, name: RouterName) {
+  return page.evaluate(name => (window as any).__watchReady(name), name)
+}
+
+/** How often the effect of `watchReady` has seen `isReady()` settle. */
+export function readySettled(page: Page): Promise<number> {
+  return page.evaluate(() => (window as any).__readySettled)
+}
+
 /** The guards that ran on the side router, in order, as `<guard> <to.fullPath>`. */
 export function guardLog(page: Page): Promise<string[]> {
   return page.evaluate(() => (window as any).__guards ?? [])

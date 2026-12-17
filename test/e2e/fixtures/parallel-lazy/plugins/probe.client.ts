@@ -23,6 +23,21 @@ export default defineNuxtPlugin((nuxtApp) => {
     }]
   }))
 
+  // counts how often an effect that waits for `isReady()` of a router sees it settle
+  w.__watchReady = (name: string) => {
+    w.__readySettled = 0
+    watchEffect(() => {
+      routers[name]!.isReady().then(() => w.__readySettled++, () => w.__readySettled++)
+    })
+  }
+
+  // records how `isReady()` of a router settles for a call made as its route changes
+  w.__watchReadyOnChange = (name: string) => {
+    watch(routers[name]!.currentRoute, () => {
+      routers[name]!.isReady().then(() => w.__readyOnChange = 'resolved', () => w.__readyOnChange = 'rejected')
+    }, { flush: 'sync' })
+  }
+
   // the side a page adds its in-component guards to the same log
   const guards: string[] = w.__guards ??= []
   side.beforeEach((to) => {

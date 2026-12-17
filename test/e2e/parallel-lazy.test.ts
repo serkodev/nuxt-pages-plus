@@ -2,7 +2,7 @@ import type { Page } from 'playwright-core'
 import { fileURLToPath } from 'node:url'
 import { setup, url } from '@nuxt/test-utils/e2e'
 import { describe, expect, it } from 'vitest'
-import { atSetup, BARE_A, FIRST_LOADS, gateWaiting, guardLog, heading, LOAD_ERROR, mainHeading, navigate, open, openGate, POST_A, settle, SIDE_A, SIDE_A_WALK, SIDE_ASYNCMAIN, SIDE_B, SIDE_CACHED_ONE, SIDE_CACHED_TWO, SIDE_HOSTPAGE, SIDE_ITEM, SIDE_NEST, SIDE_NESTED_CHILD, SIDE_PARTS, SIDE_SECRET, sidePageLoaded, snapshot, viewHeadings, vueErrors, walkSideA } from './utils/parallel-lazy'
+import { atSetup, BARE_A, FIRST_LOADS, gateWaiting, guardLog, heading, lateIsReady, LOAD_ERROR, mainHeading, navigate, open, openGate, POST_A, readySettled, settle, SIDE_A, SIDE_A_WALK, SIDE_ASYNCMAIN, SIDE_B, SIDE_CACHED_ONE, SIDE_CACHED_TWO, SIDE_HOSTPAGE, SIDE_ITEM, SIDE_NEST, SIDE_NESTED_CHILD, SIDE_PARTS, SIDE_SECRET, sidePageLoaded, snapshot, viewHeadings, vueErrors, walkSideA, watchReady } from './utils/parallel-lazy'
 
 describe('parallel-lazy fixture', async () => {
   await setup({
@@ -66,6 +66,25 @@ describe('parallel-lazy fixture', async () => {
 
     release()
     await viewHeading(page, 'bare', BARE_A).waitFor()
+
+    await close()
+  }, 120_000)
+
+  it('settles `isReady()` once for an effect that waits for it before the first page', async () => {
+    const { page, goto, close } = await open('/b')
+    await goto()
+    await viewHeading(page, 'side', SIDE_B).waitFor()
+    await watchReady(page, 'bare')
+
+    await page.getByRole('link', { name: 'Go to a', exact: true }).click()
+    await viewHeading(page, 'bare', BARE_A).waitFor()
+    await settle(page)
+    expect(await readySettled(page)).toBe(1)
+
+    await page.getByRole('link', { name: 'Go to a again' }).click()
+    await expect.poll(async () => (await snapshot(page)).bare.path).toBe('/a?again')
+    await settle(page)
+    expect(await readySettled(page)).toBe(1)
 
     await close()
   }, 120_000)
@@ -503,6 +522,27 @@ describe('parallel-lazy fixture', async () => {
       expect(await page.evaluate(() => (window as any).__sameDocument)).toBeUndefined()
       expect(new URL(page.url()).pathname).toBe('/item/2')
       expect(chunks.requests(SIDE_ITEM)).toBe(2)
+
+      await close()
+    }, 120_000)
+
+    it('rejects an `isReady()` call made after the failure, until a navigation succeeds', async () => {
+      const { page, chunks, goto, close } = await open('/a')
+      chunks.fail(SIDE_A)
+      const failed = chunks.answered(SIDE_A)
+
+      await goto()
+      await mainHeading(page, '/a').waitFor()
+      await failed
+      await expect.poll(async () => (await snapshot(page)).side.isReady).toBe('rejected')
+      expect(await lateIsReady(page)).toBe('rejected')
+
+      // a call made as the route changes already sees the navigation that succeeded
+      await page.evaluate(() => (window as any).__watchReadyOnChange('side'))
+      await page.getByRole('link', { name: 'Go to b' }).click()
+      await viewHeading(page, 'side', SIDE_B).waitFor()
+      expect(await page.evaluate(() => (window as any).__readyOnChange)).toBe('resolved')
+      expect(await lateIsReady(page)).toBe('resolved')
 
       await close()
     }, 120_000)

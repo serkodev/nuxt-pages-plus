@@ -6,7 +6,7 @@ import { defu } from 'defu'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { defineNuxtPlugin, useRouter } from '#app'
 import pagesPlusOptions from '#build/nuxt-pages-plus-options.mjs'
-import { reactive } from '#imports'
+import { reactive, watch } from '#imports'
 import { ParallelRouteNotFoundSymbol } from './symbols'
 import { toReactive } from './to-reactive'
 import { extractParallelRoutePath } from './utils'
@@ -102,14 +102,29 @@ async function createParallelRouter(name: string, routes: RouteRecord[], router:
   // first render has ended and the router's first navigation has settled. After that the app
   // waits for it as it does without `lazy`.
   let starting = lazy
-  const started = lazy
-    ? Promise.all([
-        new Promise(resolve => nuxtApp.hooks.hookOnce('app:suspense:resolve', resolve)),
-        parallelRouter.isReady().catch(() => {}),
-      ]).then(() => {
-        starting = false
-      })
-    : undefined
+  let firstPage = lazy ? parallelRouter.isReady() : undefined
+  const started = firstPage && Promise.all([
+    new Promise(resolve => nuxtApp.hooks.hookOnce('app:suspense:resolve', resolve)),
+    firstPage.catch(() => {}),
+  ]).then(() => {
+    starting = false
+  })
+
+  // vue-router reports a failed first navigation only to the calls that already wait for it. The app
+  // can ask later than that, for example in the setup of a layout that renders after other data has
+  // loaded, so a lazy router keeps the outcome until a navigation succeeds, which is when the
+  // current route changes. The watcher is the first on that route, so a call the app makes as the
+  // route changes gets vue-router's answer. `isReady()` itself must not read the route: an effect
+  // that calls it would run again on every navigation. Each call gets a promise of its own, as it
+  // does from vue-router.
+  if (firstPage) {
+    watch(parallelRouter.currentRoute, () => {
+      firstPage = undefined
+    }, { flush: 'sync', once: true })
+  }
+  function isReady() {
+    return firstPage ? firstPage.then(() => {}) : parallelRouter.isReady()
+  }
 
   // add a not-found route to detect not found routes
   // to prevent "No match found for location with path" console warning from vue-router
@@ -270,6 +285,7 @@ async function createParallelRouter(name: string, routes: RouteRecord[], router:
     ...parallelRouter,
     name,
     lazy,
+    isReady,
     fallback,
     hasPath,
     tryPush,
