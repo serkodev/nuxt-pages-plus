@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import type { PagesPlusOptions } from '../types'
-import { viewDepthKey } from 'vue-router'
+import { loadRouteLocation, viewDepthKey } from 'vue-router'
 import pagesPlusOptions from '#build/nuxt-pages-plus-options.mjs'
-import { computed, inject, provide, unref, useParallelRouter } from '#imports'
-import { ParallelRouterSymbol, ParallelRouteSymbol } from '../symbols'
+import { computed, inject, provide, shallowRef, unref, useParallelRouter, watch } from '#imports'
+import { ParallelRouteNotFoundSymbol, ParallelRouterSymbol, ParallelRouteSymbol } from '../symbols'
 
 const props = defineProps<{
   // Unique name of the parallel router
@@ -72,6 +72,36 @@ const fallbackSlot = computed(() => {
 const hide = computed(() => {
   return props.hideFallback && (router.value?.fallback.index || router.value?.fallback.notFound)
 })
+
+// The negation of the test vue-router's navigations use to tell a component from a function that
+// loads one. `loadRouteLocation()` calls every function without a `displayName`.
+function needsLoading(route: RouteLocationNormalizedLoaded) {
+  return route.matched.some(record => Object.values(record.components ?? {}).some(component =>
+    typeof component === 'function' && !('displayName' in component) && !('props' in component) && !('__vccOpts' in component)))
+}
+
+// A lazy router has not loaded every page a `route` prop can name, for example one from
+// `router.resolve()` in setup while the first navigation is in flight. `<RouterView>` would render
+// the loader function, so the view stays empty until vue-router has loaded the route. A failed
+// load reaches Vue's error handling through the promise the watcher returns.
+const loadingRoute = shallowRef<RouteLocationNormalizedLoaded>()
+watch(() => router.value?.lazy && props.route, (route) => {
+  const loading = loadingRoute.value = route && needsLoading(route) ? route : undefined
+  if (loading) {
+    return loadRouteLocation(loading).then(() => {
+      if (loadingRoute.value === loading)
+        loadingRoute.value = undefined
+    })
+  }
+}, { immediate: true })
+
+// The page of a lazy router arrives after the app has rendered, so the template gives it its own
+// `<Suspense>`: its async setup must not hold up a Suspense outside the view. Each page gets a new
+// boundary, so the view is empty while the async setup of the next page runs, as it is without
+// `lazy`. One boundary for every page would keep showing the page the router has left. A keyed
+// Suspense as the view's root breaks a `<Transition mode="out-in">` around the view, hence the
+// wrapper element, which a route with no page to show does without. The key is on the wrapper, so
+// a `<Transition>` around the view sees the page change, as it does without `lazy`.
 </script>
 
 <template>
@@ -79,13 +109,18 @@ const hide = computed(() => {
     <component :is="fallbackSlot" />
   </div>
   <RouterView
-    v-else-if="router && !hide"
+    v-else-if="router && !hide && !loadingRoute"
     v-slot="{ Component }"
     :key="routerKey"
     :name="routerViewName"
     :route="renderRoute"
     v-bind="$attrs"
   >
-    <component :is="Component" :key="contextKey" />
+    <div v-if="router.lazy && Component && renderRoute?.name !== ParallelRouteNotFoundSymbol" :key="Component.type as PropertyKey">
+      <Suspense>
+        <component :is="Component" :key="contextKey" />
+      </Suspense>
+    </div>
+    <component :is="Component" v-else :key="contextKey" />
   </RouterView>
 </template>

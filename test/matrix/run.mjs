@@ -5,14 +5,15 @@
  *
  * For each target nuxt version, installs the packed module into a standalone
  * copy of ./fixture, then runs: nuxt prepare -> vue-tsc --noEmit ->
- * nuxt build -> SSR smoke assertions -> client (browser) smoke assertions.
+ * nuxt build -> SSR smoke assertions -> client (browser) smoke assertions ->
+ * lazy parallel page (browser) smoke assertions.
  *
  * Usage:
  *   node test/matrix/run.mjs                # full default matrix
  *   node test/matrix/run.mjs 3.21.11 4.5.2  # subset
  *   MATRIX_WORKDIR=/tmp/matrix node test/matrix/run.mjs
  *   MATRIX_KEEP=1     # keep per-version workdirs (default: reused per version)
- *   MATRIX_NO_BROWSER=1  # skip browser step
+ *   MATRIX_NO_BROWSER=1  # skip browser steps
  */
 import { execFileSync, spawn } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -237,6 +238,41 @@ for (const versionOrTag of versions) {
         throw new Error('modal resurrected after reload')
       if (!(await page.isVisible('#info-page')))
         throw new Error('full info page not rendered after reload')
+    } finally {
+      await browser.close()
+    }
+  })
+
+  await step('lazy-smoke', async () => {
+    if (process.env.MATRIX_NO_BROWSER)
+      return
+    const { chromium } = await import(join(repoRoot, 'node_modules/playwright-core/index.mjs'))
+    const browser = await chromium.launch()
+    try {
+      const page = await browser.newPage()
+
+      // /topic/4 has no server-rendered HTML, so the lazy side router applies; hold its page chunk
+      let release
+      const held = new Promise(resolve => release = resolve)
+      async function holdSidePage(route) {
+        const response = await route.fetch()
+        const body = await response.text()
+        if (body.includes('side topic id:'))
+          await held
+        await route.fulfill({ response, body })
+      }
+      // closing the browser drops the requests still held
+      await page.route('**/_nuxt/**', route => holdSidePage(route).catch(() => {}))
+
+      await page.goto(`${baseURL}/topic/4?foo=f4`, { waitUntil: 'commit' })
+      await page.waitForSelector('#main-topic', { timeout: 15_000 })
+      if (await page.$('#side-topic'))
+        throw new Error('lazy side page rendered before its chunk arrived')
+
+      release()
+      await page.waitForSelector('#side-topic')
+      if (!(await page.textContent('#side-topic')).includes('id:4 foo:f4'))
+        throw new Error('lazy side page did not render its route')
     } finally {
       await browser.close()
     }
